@@ -13,11 +13,11 @@
 ## Настройка
 
 1. Убедиться, что **family** — Public, а **family-data** — Private. В настройках family → Pages выбрать Deploy from a branch → main → / (root), Save.
-2. Открыть страницу владельца через Pages: https://shirokovgregoryy.github.io/family/owner.html. Создать ключи и пять приглашений. Сохранить защищённый файл владельца и резервную копию. Скачать публичную настройку `family-public-setup.json`. Скопировать SETTINGS_JSON для настройки Google.
+2. Открыть страницу владельца через Pages: https://shirokovgregoryy.github.io/family/owner.html. Создать ключи и пять приглашений. Сохранить защищённый файл владельца и резервную копию. Скачать публичную настройку `family-public-setup.json`. При смене ключей скопировать SETTINGS_JSON для обновления настроек Google.
 3. Создать в GitHub fine-grained personal access token, ограниченный **только family-data**, с правом Repository permissions → Contents: Read and write (Metadata: Read). Не давать доступ к другим репозиториям. Срок действия ограничить; после истечения обновить токен в Script properties. Не присылать токен в чат.
 4. Войти в существующий аккаунт Google на https://script.google.com/ и создать проект Apps Script. Вставить содержимое `apps-script/Code.gs` в Code.gs, сохранить. В Project settings → Script properties добавить:
    - `GITHUB_TOKEN`: токен из шага 3.
-   - `SETTINGS_JSON`: строка, созданная страницей владельца.
+   - `SETTINGS_JSON` требуется только при смене ключей или приглашений. Первые пять отпечатков уже включены в Code.gs.
 5. В редакторе запустить `checkSetup`. Выдать приложению разрешение на внешние запросы. Оно проверит доступ и приватность репозитория. Deploy → New deployment → Web app, Execute as: Me, Who has access: Anyone (гости без аккаунта). Deploy. Скопировать HTTPS URL, заканчивающийся на /exec.
 6. Обновить `config.js`: вставить публичный JWK, keyId и invites (роли и отпечатки кодов) из публичной настройки, а также URL /exec. Не вставлять туда другие данные.
 7. Проверить на тестовой анкете: доступ по приглашению, отправку, появление файла в `family-data/responses/`, расшифровку на странице владельца, повторную отправку, доступ из РФ. Не рассылать ссылки до успешного теста. Возможны ограничения доступа к GitHub Pages и Apps Script, а также ограничения квот и срока токена. Автоматическая отправка требует доступности обоих сервисов; ручной защищённый файл — резервный путь.
