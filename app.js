@@ -1,10 +1,10 @@
 import {steps} from "./questionnaire.js";
 import {config} from "./config.js";
-import {encryptAnswers} from "./crypto.js";
+import {encryptAnswers,b64,unb64,publicKeyId} from "./crypto.js";
 const root=document.querySelector("#root");
 const allFields=steps.flatMap(s=>s.groups.flatMap(g=>g.fields));
 const last=steps.length;
-const sessionKey="family-history-invite-v2";
+let storageName, draftSecret, revision=0;
 let code="", label="", online=false, answers={}, step=0, persist=false, restored=false, consent=false, id="", envelope=null, busy=false, draftNotice="";
 const present=v=>Array.isArray(v)?v.length>0:typeof v==="string"&&v.trim()!=="";
 const nFilled=()=>allFields.filter(f=>present(answers[f.id])).length;
@@ -15,8 +15,6 @@ function setScreen(node){root.replaceChildren(node);window.scrollTo({top:0,behav
 function showError(node,msg){let e=node.querySelector(".error");if(!e){e=el("div","error");e.setAttribute("role","alert");node.append(e)}e.textContent=msg}
 function download(name,value){const a=el("a");const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function downloadEncrypted(){if(envelope)download("family-answer-"+id+".encrypted.json",envelope)}
-const roleNames={MAMA:"Мама",PAPA:"Папа",BABUSHKA:"Бабушка",DEDUSHKA:"Дедушка",DYADYA:"Дядя"};
-function roleGuess(value){return roleNames[value.split("-")[0]]||""}
 async function api(action,payload){
  if(!config.endpoint)throw Error("Сервис отправки пока не настроен.");
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),35000);
@@ -25,17 +23,41 @@ async function api(action,payload){
   const data=await res.json();if(!res.ok||!data.ok){const err=Error(data.error||"Не удалось соединиться с сервисом.");err.denied=data.denied===true||res.status===401||res.status===403;throw err}return data;
  }finally{clearTimeout(timer)}
 }
-function draftKey(){return "family-history-draft-v2-"+(label||"general")}
-function saveDraft(){
- if(!persist)return;
- try{localStorage.setItem(draftKey(),JSON.stringify({answers,step,id}));draftNotice="Черновик сохранён на этом устройстве."}catch{draftNotice="Не удалось сохранить на устройстве."}
+const encode=v=>new TextEncoder().encode(v);
+function notice(message){
+ draftNotice=message;
+ document.querySelectorAll(".draft .hint,.mobile-draft .hint").forEach(e=>e.textContent=message);
 }
-function setupSession(invite,person,connected){
- code=invite;label=person;online=connected;answers=person?{relation:person}:{};id=crypto.randomUUID();step=0;persist=false;restored=false;consent=false;envelope=null;
+function forgetDraft(){
+ revision++;persist=false;draftNotice="";
+ try{localStorage.removeItem(storageName)}catch{notice("Браузер не подтвердил удаление черновика.")}
+}
+async function saveDraft(){
+ if(!persist)return;
+ const current=++revision;
  try{
-  sessionStorage.setItem(sessionKey,code);
-  const raw=localStorage.getItem(draftKey());if(raw){const d=JSON.parse(raw);if(d&&d.answers&&typeof d.answers==="object"){answers=d.answers;step=Math.max(0,Math.min(last,Number(d.step)||0));if(d.id)id=d.id;persist=true;restored=true}}
- }catch{}
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const plain=encode(JSON.stringify({answers,step}));
+  const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},draftSecret,plain);
+  if(current!==revision||!persist)return;
+  localStorage.setItem(storageName,JSON.stringify([b64(iv),b64(data)]));
+  notice("Черновик зашифрован. Для продолжения снова откройте свою ссылку в этом браузере.")
+ }catch{if(current===revision)notice("Не удалось сохранить черновик. Не закрывайте страницу.")}
+}
+async function setupSession(invite,person,fingerprint){
+ const material=await crypto.subtle.importKey("raw",encode(invite),"HKDF",false,["deriveKey"]);
+ draftSecret=await crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:encode(config.keyId),info:encode("family-draft-v3")},material,{name:"AES-GCM",length:256},false,["decrypt","encrypt"]);
+ storageName="family-draft-v3-"+fingerprint;
+ code=invite;label=person;online=!!config.endpoint;answers={relation:person};id=crypto.randomUUID();step=0;persist=false;restored=false;consent=false;envelope=null;
+ try{
+  const raw=localStorage.getItem(storageName);
+  if(raw){
+   const [iv,data]=JSON.parse(raw);
+   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv)},draftSecret,unb64(data));
+   const d=JSON.parse(new TextDecoder().decode(plain));
+   answers=d.answers;step=Math.max(0,Math.min(last,Number(d.step)||0));persist=true;restored=true;
+  }
+ }catch{draftNotice="Не удалось прочитать черновик в этом браузере."}
  render();
 }
 function gate(message=""){
@@ -46,14 +68,14 @@ function gate(message=""){
  if(message)showError(box,message);setScreen(box)
 }
 async function verify(invite){
- if(!config.publicKey||!config.keyId||!config.endpoint){gate("Новая анкета ещё настраивается. Попросите Григория прислать рабочую ссылку позже.");return}
- if(!invite||invite.length>256){gate("Введите код приглашения.");return}
- const wait=el("section","gate");add(wait,el("h1","","Проверяем приглашение…"),el("p","","Обычно это занимает несколько секунд."));setScreen(wait);
- try{const info=await api("access",{invite});setupSession(invite,info.label||"",true)}
- catch(e){
-  if(e.denied){gate("Этот код приглашения недействителен. Попросите Григория прислать новый.");return}
-  const box=el("section","gate");add(box,el("h1","","Не удалось связаться с сервисом"),el("p","","Вы можете попробовать ещё раз. Если отправка недоступна, заполните анкету и скачайте зашифрованный файл для Григория."),button("Попробовать ещё раз","primary",()=>verify(invite)),button("Заполнить и сохранить файл","secondary",()=>setupSession(invite,roleGuess(invite),false)),button("Ввести другой код","text-btn",()=>gate()));setScreen(box)
- }
+ if(!invite||invite.length<30||invite.length>256)return gate("Проверьте код приглашения.");
+ try{
+  const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",encode(invite))),v=>v.toString(16).padStart(2,"0")).join("");
+  const entry=config.invites.find(v=>v.hash===fingerprint);
+  if(!entry)return gate("Этот код недействителен. Попросите Григория прислать новую ссылку.");
+  if(await publicKeyId(config.publicKey)!==config.keyId)throw Error();
+  await setupSession(invite,entry.label,fingerprint);
+ }catch{gate("Не удалось открыть анкету. Попробуйте современный браузер или обратитесь к Григорию.")}
 }
 function update(f,v){answers[f.id]=v;if(envelope)id=crypto.randomUUID();envelope=null;saveDraft();const count=document.querySelector(".filled-count");if(count)count.textContent=nFilled()+" ответов"}
 function fieldView(f){
@@ -80,9 +102,9 @@ function groupView(g,i){
 }
 function draftControl(cls){
  const d=el("div",cls),lbl=el("label","check"),check=el("input");check.type="checkbox";check.checked=persist;
- const hint=el("p","hint",draftNotice||"Незашифрованный черновик на этом устройстве. Не включайте на чужом компьютере.");
- check.addEventListener("change",()=>{persist=check.checked;restored=false;if(persist){saveDraft()}else{try{localStorage.removeItem(draftKey())}catch{};draftNotice="Сохранение черновика выключено."}document.querySelectorAll(".draft .check input,.mobile-draft .check input").forEach(i=>i.checked=persist);hint.textContent=draftNotice});
- add(lbl,check,el("span","","Сохранять черновик на этом устройстве"));add(d,lbl,hint);if(nFilled()>0)add(d,button("Очистить черновик","text-btn",()=>{if(confirm("Удалить введённые ответы с этого устройства?")){try{localStorage.removeItem(draftKey())}catch{};answers=label?{relation:label}:{};step=0;persist=false;restored=false;consent=false;envelope=null;id=crypto.randomUUID();render()}}));return d
+ const hint=el("p","hint",draftNotice||"Черновик зашифрован. Для продолжения откройте свою ссылку в том же браузере.");
+ check.addEventListener("change",()=>{persist=check.checked;restored=false;if(persist){saveDraft()}else{forgetDraft();draftNotice="Сохранение черновика выключено."}document.querySelectorAll(".draft .check input,.mobile-draft .check input").forEach(i=>i.checked=persist);hint.textContent=draftNotice});
+ add(lbl,check,el("span","","Сохранять черновик на этом устройстве"));add(d,lbl,hint);if(nFilled()>0)add(d,button("Очистить черновик","text-btn",()=>{if(confirm("Удалить введённые ответы с этого устройства?")){forgetDraft();answers=label?{relation:label}:{};step=0;persist=false;restored=false;consent=false;envelope=null;id=crypto.randomUUID();render()}}));return d
 }
 function go(next){if(next>step&&!present(answers.name)){step=0;render("Укажите имя, чтобы организатор мог узнать вашу анкету.");document.querySelector("#f-name")?.focus();return}step=next;saveDraft();render()}
 function review(card){
@@ -95,7 +117,7 @@ function review(card){
   add(body,button("Изменить раздел","secondary",()=>go(i)));add(d,body);add(card,d)
  }
  const lbl=el("label","check consent"),input=el("input");input.type="checkbox";input.checked=consent;input.addEventListener("change",()=>{consent=input.checked;document.querySelector("#submit").disabled=!consent||busy});
- add(lbl,input,el("span","","Я добровольно передаю эти ответы Григорию для исследования нашей семьи. Ответы будут зашифрованы перед отправкой; я понимаю, что Григорий может расшифровать их и использовать для архивных поисков, в том числе с помощью ИИ."));add(card,lbl)
+ add(lbl,input,el("span","","Я добровольно передаю эти ответы Григорию для исследования нашей семьи. При автоматической отправке Google Apps Script передаст зашифрованные ответы в закрытый архив GitHub. Я понимаю, что Григорий может расшифровать их и использовать для архивных поисков, в том числе с помощью ИИ."));add(card,lbl)
 }
 function render(message=""){
  const shell=el("div","shell"),side=el("aside","sidebar"),sideInner=el("div","side-inner");
@@ -122,7 +144,7 @@ function render(message=""){
 async function submit(){
  if(busy||!consent)return;
  if(!present(answers.name)){go(0);return}
- busy=true;let sent=false;let error="";
+ busy=true;root.inert=true;let sent=false;let error="";
  const b=document.querySelector("#submit");if(b){b.disabled=true;b.textContent="Шифруем и отправляем…"}
  try{
   if(!envelope){
@@ -130,9 +152,10 @@ async function submit(){
    if(new TextEncoder().encode(JSON.stringify(payload)).length>400000)throw Error("Анкета слишком большая. Сократите часть очень длинных ответов.");
    envelope=await encryptAnswers(payload,config.publicKey,id,config.keyId)
   }
+  if(!online)throw Error("Передайте сохранённый файл Григорию лично.");
   const receipt=await api("submit",{invite:code,envelope});if(receipt.id!==id)throw Error("Подтверждение отправки не получено.");sent=true
- }catch(e){error=e.message||"Отправка не удалась."}finally{busy=false}
- if(sent){try{localStorage.removeItem(draftKey())}catch{};persist=false;showComplete(true)}
+ }catch(e){error=e.message||"Отправка не удалась."}finally{busy=false;root.inert=false}
+ if(sent){forgetDraft();persist=false;showComplete(true)}
  else if(envelope){showComplete(false,error)}
  else render(error)
 }
@@ -146,7 +169,7 @@ function showComplete(sent,error=""){
  setScreen(box)
 }
 let initial="";
-try{initial=new URLSearchParams(location.hash.slice(1)).get("invite")||sessionStorage.getItem(sessionKey)||"";if(location.hash)history.replaceState(null,"",location.pathname+location.search)}catch{}
-if(!config.publicKey||!config.keyId||!config.endpoint){
+try{initial=new URLSearchParams(location.hash.slice(1)).get("invite")||"";if(location.hash)history.replaceState(null,"",location.pathname+location.search)}catch{}
+if(!config.publicKey||!config.keyId||!config.invites?.length){
  const box=el("section","gate");add(box,el("p","eyebrow","Семейная анкета"),el("h1","","Сайт готовится к запуску"),el("p","","Григорий пришлёт персональную ссылку, когда настройка безопасной отправки завершится."));setScreen(box)
 }else if(initial)verify(initial);else gate();
