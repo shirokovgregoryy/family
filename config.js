@@ -3,5 +3,6 @@
 export const config = {
   endpoint: "",
   publicKey: null,
-  keyId: ""
+  keyId: "",
+  invites: []
 };
