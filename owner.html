@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<title>Ключи и ответы семейной анкеты</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f3ee;color:#202d29;font:16px/1.55 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:26px 18px 60px}h1{font-size:clamp(26px,5vw,36px);line-height:1.15;margin:0 0 12px}h2{font-size:22px;margin:0 0 12px}p{margin:.5em 0 1em;color:#48544d}section{background:#fff;border:1px solid #dce1dc;border-radius:18px;padding:22px;margin:20px 0}label{display:block;font-weight:600;margin:12px 0 6px}input,textarea,button{font:inherit}input,textarea{width:100%;border:1px solid #c9d1cb;border-radius:9px;padding:11px 12px;background:#fff;color:#172a21}textarea{resize:vertical;min-height:95px;word-break:break-all;font-size:13px}button{background:#214f3b;color:#fff;border:0;border-radius:9px;padding:12px 16px;margin:8px 6px 8px 0;font-weight:650;cursor:pointer}button.secondary{background:#eef2ee;color:#214f3b}button:disabled{opacity:.55}.warning{border-left:4px solid #b58130;background:#fff8e8;padding:12px 14px;border-radius:5px;color:#544120}small{color:#606b63;display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f2;padding:14px;border-radius:9px}#status,#unlockStatus{min-height:1.5em;font-weight:650}.secret{background:#fff8e8;border-color:#e4d3a8}.top{font-size:13px;letter-spacing:.08em;color:#48634e;text-transform:uppercase;font-weight:700}code{overflow-wrap:anywhere}
+</style></head><body><main>
+<p class="top">Инструмент владельца · работает локально в браузере</p>
+<h1>Ключи и ответы</h1>
+<p>Создайте ключи один раз. Сохраните зашифрованный файл владельца и отдельно запомните пароль. Это приложение не отправляет данные в интернет.</p>
+<section>
+<h2>Создать ключ и пять приглашений</h2>
+<p class="warning">Если потеряются файл владельца или пароль, расшифровать ранее отправленные анкеты будет невозможно. Не пересылайте файл владельца, пароль или личные ссылки в общий чат.</p>
+<label for="pw">Пароль для файла владельца (от 14 символов)</label><input id="pw" type="password" autocomplete="new-password" minlength="14">
+<label for="pw2">Повторите пароль</label><input id="pw2" type="password" autocomplete="new-password">
+<button id="create">Создать ключи и приглашения</button>
+<p id="status" role="status"></p>
+<div id="generated" hidden>
+ <button id="saveOwner">Скачать защищённый файл владельца</button>
+ <small>Файл family-owner-key.encrypted.json содержит приватный ключ и коды, зашифрованные вашим паролем. Сохраните резервную копию.</small>
+ <label for="pub">Публичная настройка</label><textarea id="pub" readonly rows="4"></textarea>
+ <button id="savePub" class="secondary">Скачать family-public-setup.json</button><button id="copyPub" class="secondary">Скопировать публичную настройку</button>
+ <small>Только эту настройку можно прислать в чат. Приватного ключа и кодов здесь нет.</small>
+ <label for="settings">SETTINGS_JSON для Google Apps Script</label><textarea id="settings" readonly rows="6"></textarea>
+ <button id="copySettings" class="secondary">Скопировать настройку обработчика</button>
+ <small>Вставьте в Script properties проекта Google Apps Script. Здесь только отпечатки случайных кодов, не сами коды.</small>
+ <div class="secret" style="padding:14px;border:1px solid;border-radius:10px;margin:14px 0;">
+ <h2>Персональные ссылки</h2><p>Не отправляйте родственникам, пока не проверена работа отправки. Ссылки также хранятся в защищённом файле владельца.</p><div id="inviteList"></div>
+ </div>
+</div></section>
+<section>
+<h2>Открыть сохранённый файл владельца</h2>
+<label for="ownerFile">Зашифрованный файл владельца</label><input id="ownerFile" type="file" accept=".json,application/json">
+<label for="ownerPass">Пароль файла</label><input id="ownerPass" type="password" autocomplete="current-password">
+<button id="unlock">Открыть</button><p id="unlockStatus" role="status"></p>
+<div id="unlocked" hidden>
+ <p>Ключ открыт только на время работы этой страницы.</p>
+ <div id="recoveredInvites"></div>
+ <button id="recoverSettings" class="secondary">Скачать SETTINGS_JSON</button>
+ <button id="recoverPublic" class="secondary">Скачать публичную настройку</button>
+ <label for="answerFile">Зашифрованная анкета из приватного репозитория</label><input id="answerFile" type="file" accept=".json,application/json">
+ <button id="decrypt">Расшифровать анкету</button>
+ <p id="decryptStatus" role="status"></p><pre id="preview" hidden></pre><button id="saveAnswer" hidden>Скачать расшифрованный JSON</button>
+ <button id="closeKey" class="secondary">Закрыть ключ и очистить экран</button>
+</div></section>
+<p>Закройте страницу после использования. Расшифрованные файлы содержат персональные данные — храните их отдельно от публичного репозитория.</p>
+</main><script>
+'use strict';
+const $=id=>document.getElementById(id);
+const te=new TextEncoder(),td=new TextDecoder();
+const base='https://shirokovgregoryy.github.io/family/';
+const labels=[['MAMA','Мама'],['PAPA','Папа'],['BABUSHKA','Бабушка'],['DEDUSHKA','Дедушка'],['DYADYA','Дядя']];
+const alg='RSA-OAEP-3072+AES-256-GCM';
+const b64=bytes=>{const a=new Uint8Array(bytes);let s='';for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),v=>v.charCodeAt(0));
+const hex=buf=>Array.from(new Uint8Array(buf),v=>v.toString(16).padStart(2,'0')).join('');
+const random=n=>crypto.getRandomValues(new Uint8Array(n));
+const hash=async v=>hex(await crypto.subtle.digest('SHA-256',te.encode(v)));
+const keyIdOf=jwk=>hash(JSON.stringify({e:jwk.e,kty:jwk.kty,n:jwk.n}));
+const publicOf=jwk=>({kty:jwk.kty,n:jwk.n,e:jwk.e,alg:'RSA-OAEP-256',ext:true,key_ops:['encrypt']});
+const aad=te.encode('family-owner/v1');
+let bundle=null,locked=null,publicSetup=null,settings=null,answer=null;
+function download(name,value){const u=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+async function copy(txt){try{await navigator.clipboard.writeText(txt);alert('Скопировано.')}catch{alert('Выделите и скопируйте текст вручную.')}}
+async function derive(password,salt,iterations,usage){
+ const p=await crypto.subtle.importKey('raw',te.encode(password),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations},p,{name:'AES-GCM',length:256},false,usage)
+}
+async function lock(value,password){
+ const salt=random(16),iv=random(12),iterations=600000;
+ const key=await derive(password,salt,iterations,['encrypt']);
+ const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,te.encode(JSON.stringify(value)));
+ return {version:1,algorithm:'PBKDF2-SHA256+AES-256-GCM',iterations,salt:b64(salt),iv:b64(iv),ciphertext:b64(encrypted)}
+}
+async function openBundle(value,password){
+ if(value.version!==1||value.algorithm!=='PBKDF2-SHA256+AES-256-GCM'||value.iterations!==600000||typeof value.ciphertext!=='string'||value.ciphertext.length>500000)throw Error('Неверный формат файла владельца.');
+ const salt=unb64(value.salt),iv=unb64(value.iv);if(salt.length!==16||iv.length!==12)throw Error('Неверный формат.');
+ const key=await derive(password,salt,value.iterations,['decrypt']);
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},key,unb64(value.ciphertext));
+ const b=JSON.parse(td.decode(data));
+ if(!b.privateKey||!b.privateKey.d||await keyIdOf(b.privateKey)!==b.keyId||!Array.isArray(b.invites))throw Error('Некорректный файл владельца.');
+ return b;
+}
+async function configuration(b){
+ publicSetup={publicKey:publicOf(b.privateKey),keyId:b.keyId};
+ settings={keyId:b.keyId,invites:await Promise.all(b.invites.map(async v=>({hash:await hash(v.code),label:v.label})))};
+}
+function showInvites(id,b){
+ const target=$(id);target.replaceChildren();
+ for(const inv of b.invites){let lab=document.createElement('label');lab.textContent=inv.label;let f=document.createElement('input');f.type='text';f.readOnly=true;f.value=base+'#invite='+encodeURIComponent(inv.code);lab.append(f);let btn=document.createElement('button');btn.className='secondary';btn.textContent='Скопировать';btn.onclick=()=>copy(f.value);target.append(lab,btn)}
+}
+$('create').onclick=async()=>{
+ if(!crypto.subtle){$('status').textContent='Откройте страницу в современном браузере по HTTPS.';return}
+ const pw=$('pw').value;
+ if(pw.length<14||pw!==$('pw2').value){$('status').textContent='Пароли не совпадают или пароль слишком короткий.';return}
+ if(locked&&!confirm('Создание нового ключа не позволит открыть анкеты, зашифрованные старым. Продолжить?'))return;
+ $('create').disabled=true;$('status').textContent='Создаём ключ…';$('generated').hidden=true;
+ try{
+  const rsa=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:3072,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
+  const jwk=await crypto.subtle.exportKey('jwk',rsa.privateKey);
+  const b={version:1,keyId:await keyIdOf(jwk),privateKey:jwk,invites:labels.map(([prefix,label])=>({label,code:prefix+'-'+hex(random(24))}))};
+  locked=await lock(b,pw);await configuration(b);$('pub').value=JSON.stringify(publicSetup);$('settings').value=JSON.stringify(settings);showInvites('inviteList',b);$('generated').hidden=false;
+  $('pw').value=$('pw2').value='';$('status').textContent='Готово. Сначала сохраните файл владельца и резервную копию.';
+ }catch{$('status').textContent='Не удалось создать ключ. Проверьте браузер.'}finally{$('create').disabled=false}
+};
+$('saveOwner').onclick=()=>download('family-owner-key.encrypted.json',locked);
+$('savePub').onclick=()=>download('family-public-setup.json',publicSetup);
+$('copyPub').onclick=()=>copy($('pub').value);
+$('copySettings').onclick=()=>copy($('settings').value);
+$('unlock').onclick=async()=>{
+ $('unlockStatus').textContent='';$('generated').hidden=true;$('unlocked').hidden=true;bundle=null;answer=null;$('preview').hidden=true;$('preview').textContent='';$('saveAnswer').hidden=true;$('recoveredInvites').replaceChildren();
+ const f=$('ownerFile').files[0];
+ if(!f||!$('ownerPass').value){$('unlockStatus').textContent='Выберите файл и введите пароль.';return}
+ $('unlock').disabled=true;$('unlockStatus').textContent='Открываем…';
+ try{if(f.size>600000)throw Error('File too large');bundle=await openBundle(JSON.parse(await f.text()),$('ownerPass').value);await configuration(bundle);showInvites('recoveredInvites',bundle);$('unlocked').hidden=false;$('ownerPass').value='';$('unlockStatus').textContent='Ключ открыт.';}
+ catch{bundle=null;$('unlockStatus').textContent='Не удалось открыть файл. Проверьте файл и пароль.'}
+ finally{$('unlock').disabled=false}
+};
+$('recoverSettings').onclick=()=>download('family-script-settings.json',settings);
+$('recoverPublic').onclick=()=>download('family-public-setup.json',publicSetup);
+$('decrypt').onclick=async()=>{
+ const f=$('answerFile').files[0];if(!f||!bundle){$('decryptStatus').textContent='Выберите файл анкеты.';return}
+ $('saveAnswer').hidden=true;$('preview').hidden=true;$('preview').textContent='';answer=null;$('decrypt').disabled=true;
+ try{
+  if(f.size>650000)throw Error('Large file');
+  const v=JSON.parse(await f.text());
+  if(v.version!==1||v.algorithm!==alg||v.keyId!==bundle.keyId||!v.id)throw Error('Wrong key');
+  const rsa=await crypto.subtle.importKey('jwk',bundle.privateKey,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+  const k=await crypto.subtle.decrypt({name:'RSA-OAEP'},rsa,unb64(v.key));
+  const aes=await crypto.subtle.importKey('raw',k,{name:'AES-GCM'},false,['decrypt']);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(v.iv),additionalData:te.encode('family-history/v1/'+v.id+'/'+v.keyId)},aes,unb64(v.ciphertext));
+  answer=JSON.parse(td.decode(plain));if(answer.id!==v.id)throw Error('Mismatch');
+  $('preview').textContent=JSON.stringify(answer,null,2);$('preview').hidden=false;$('saveAnswer').hidden=false;$('decryptStatus').textContent='Анкета расшифрована на этом устройстве.';
+ }catch{answer=null;$('decryptStatus').textContent='Не удалось расшифровать анкету. Проверьте ключ и целостность файла.'}
+ finally{$('decrypt').disabled=false}
+};
+$('saveAnswer').onclick=()=>{if(answer)download('decrypted-family-'+answer.id+'.json',answer)};
+$('closeKey').onclick=()=>location.reload();
+</script></body></html>
