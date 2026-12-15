@@ -1,9 +1,34 @@
 /*
  * Family questionnaire relay, Google Apps Script.
  * The only accepted data are encrypted envelopes and random invitations.
- * Set SETTINGS_JSON and GITHUB_TOKEN in Project Settings > Script properties.
+ * Set GITHUB_TOKEN in Project Settings > Script properties.
  * Never put the token or private decryption key in public source.
  */
+const DEFAULT_SETTINGS_ = {
+  "keyId": "a826560d9a14dac21d9d91f2433c696a94522d0d88ddf1dce3d39cf16f4ab08b",
+  "invites": [
+    {
+      "hash": "31f43598c7636920464e4156e4a4b33450517205e9d97d67c6803998b6774e28",
+      "label": "Мама"
+    },
+    {
+      "hash": "62cbf752f52b2685ff976e51becec1c6e149e076630c2a46f048fc682f0bebe7",
+      "label": "Папа"
+    },
+    {
+      "hash": "b57de05e94d8484b158f93997d04ac29e8efe5fd6cdbc561bc6c9059b163e56c",
+      "label": "Бабушка"
+    },
+    {
+      "hash": "532980b5012cd629ac393b6cdbc146817dd6ab8690299682fbe6cef1a9cf160d",
+      "label": "Дедушка"
+    },
+    {
+      "hash": "4b700724c87ad5d253d85da343af507f4fb7ae4a0cc82da1e0d79480552d882d",
+      "label": "Дядя"
+    }
+  ]
+};
 const REPO_ = 'shirokovgregoryy/family-data';
 const UUID_ = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH_ = /^[0-9a-f]{64}$/;
@@ -47,7 +72,7 @@ function result_(value) {
 }
 function settings_() {
   const props = PropertiesService.getScriptProperties();
-  const settings = JSON.parse(props.getProperty('SETTINGS_JSON') || '{}');
+  const settings = JSON.parse(props.getProperty('SETTINGS_JSON') || JSON.stringify(DEFAULT_SETTINGS_));
   const token = props.getProperty('GITHUB_TOKEN');
   if (!token || !HASH_.test(settings.keyId || '') || !Array.isArray(settings.invites) || !settings.invites.length || settings.invites.length>50) throw Error('Setup required');
   if (settings.invites.some(function(x){return !x || !HASH_.test(x.hash || '') || typeof x.label !== 'string' || x.label.length>50 || !x.label;})) throw Error('Invalid settings');
