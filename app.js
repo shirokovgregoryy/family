@@ -1,0 +1,152 @@
+import {steps} from "./questionnaire.js";
+import {config} from "./config.js";
+import {encryptAnswers} from "./crypto.js";
+const root=document.querySelector("#root");
+const allFields=steps.flatMap(s=>s.groups.flatMap(g=>g.fields));
+const last=steps.length;
+const sessionKey="family-history-invite-v2";
+let code="", label="", online=false, answers={}, step=0, persist=false, restored=false, consent=false, id="", envelope=null, busy=false, draftNotice="";
+const present=v=>Array.isArray(v)?v.length>0:typeof v==="string"&&v.trim()!=="";
+const nFilled=()=>allFields.filter(f=>present(answers[f.id])).length;
+function el(tag,cls,txt){let e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
+function button(txt,cls,onClick,disabled=false){let b=el("button",cls,txt);b.type="button";b.disabled=disabled;b.addEventListener("click",onClick);return b}
+function add(parent,...children){for(const child of children)if(child)parent.append(child);return parent}
+function setScreen(node){root.replaceChildren(node);window.scrollTo({top:0,behavior:"instant"})}
+function showError(node,msg){let e=node.querySelector(".error");if(!e){e=el("div","error");e.setAttribute("role","alert");node.append(e)}e.textContent=msg}
+function download(name,value){const a=el("a");const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function downloadEncrypted(){if(envelope)download("family-answer-"+id+".encrypted.json",envelope)}
+const roleNames={MAMA:"Мама",PAPA:"Папа",BABUSHKA:"Бабушка",DEDUSHKA:"Дедушка",DYADYA:"Дядя"};
+function roleGuess(value){return roleNames[value.split("-")[0]]||""}
+async function api(action,payload){
+ if(!config.endpoint)throw Error("Сервис отправки пока не настроен.");
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),35000);
+ try{
+  const res=await fetch(config.endpoint,{method:"POST",mode:"cors",credentials:"omit",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify({action,...payload}),signal:controller.signal,referrerPolicy:"no-referrer"});
+  const data=await res.json();if(!res.ok||!data.ok){const err=Error(data.error||"Не удалось соединиться с сервисом.");err.denied=data.denied===true||res.status===401||res.status===403;throw err}return data;
+ }finally{clearTimeout(timer)}
+}
+function draftKey(){return "family-history-draft-v2-"+(label||"general")}
+function saveDraft(){
+ if(!persist)return;
+ try{localStorage.setItem(draftKey(),JSON.stringify({answers,step,id}));draftNotice="Черновик сохранён на этом устройстве."}catch{draftNotice="Не удалось сохранить на устройстве."}
+}
+function setupSession(invite,person,connected){
+ code=invite;label=person;online=connected;answers=person?{relation:person}:{};id=crypto.randomUUID();step=0;persist=false;restored=false;consent=false;envelope=null;
+ try{
+  sessionStorage.setItem(sessionKey,code);
+  const raw=localStorage.getItem(draftKey());if(raw){const d=JSON.parse(raw);if(d&&d.answers&&typeof d.answers==="object"){answers=d.answers;step=Math.max(0,Math.min(last,Number(d.step)||0));if(d.id)id=d.id;persist=true;restored=true}}
+ }catch{}
+ render();
+}
+function gate(message=""){
+ const box=el("section","gate");add(box,el("p","eyebrow","Семейное приглашение"),el("h1","","Анкета об истории нашей семьи"),el("p","","Чтобы заполнить анкету, откройте персональную ссылку или введите код приглашения, который прислал Григорий."));
+ const field=el("input");field.type="password";field.id="invitation";field.placeholder="Вставьте код";field.autocomplete="off";const gateLabel=el("label","","Код приглашения");gateLabel.htmlFor=field.id;
+ add(box,gateLabel,field,button("Открыть анкету","primary",()=>verify(field.value.trim())));
+ field.addEventListener("keydown",e=>{if(e.key==="Enter")verify(field.value.trim())});
+ if(message)showError(box,message);setScreen(box)
+}
+async function verify(invite){
+ if(!config.publicKey||!config.keyId||!config.endpoint){gate("Новая анкета ещё настраивается. Попросите Григория прислать рабочую ссылку позже.");return}
+ if(!invite||invite.length>256){gate("Введите код приглашения.");return}
+ const wait=el("section","gate");add(wait,el("h1","","Проверяем приглашение…"),el("p","","Обычно это занимает несколько секунд."));setScreen(wait);
+ try{const info=await api("access",{invite});setupSession(invite,info.label||"",true)}
+ catch(e){
+  if(e.denied){gate("Этот код приглашения недействителен. Попросите Григория прислать новый.");return}
+  const box=el("section","gate");add(box,el("h1","","Не удалось связаться с сервисом"),el("p","","Вы можете попробовать ещё раз. Если отправка недоступна, заполните анкету и скачайте зашифрованный файл для Григория."),button("Попробовать ещё раз","primary",()=>verify(invite)),button("Заполнить и сохранить файл","secondary",()=>setupSession(invite,roleGuess(invite),false)),button("Ввести другой код","text-btn",()=>gate()));setScreen(box)
+ }
+}
+function update(f,v){answers[f.id]=v;if(envelope)id=crypto.randomUUID();envelope=null;saveDraft();const count=document.querySelector(".filled-count");if(count)count.textContent=nFilled()+" ответов"}
+function fieldView(f){
+ if(f.kind==="radio"||f.kind==="checkbox"){
+  const field=el("fieldset","field"), legend=el("legend","",f.label);add(field,legend);
+  if(f.hint)add(field,el("p","hint",f.hint));
+  const checks=f.kind==="checkbox", choices=el("div",checks?"choices stacked":"choices");
+  for(const o of f.options||[]){
+   const lbl=el("label","choice"),input=el("input");input.type=checks?"checkbox":"radio";input.name=f.id;input.value=o;input.checked=checks?Array.isArray(answers[f.id])&&answers[f.id].includes(o):answers[f.id]===o;
+   input.addEventListener("change",()=>{if(checks){const current=Array.isArray(answers[f.id])?answers[f.id]:[];update(f,input.checked?[...current,o]:current.filter(x=>x!==o))}else if(input.checked)update(f,o)});
+   add(lbl,input,el("span","",o));add(choices,lbl)
+  }
+  add(field,choices);if(!checks)add(field,button("Снять выбор","text-btn",()=>{update(f,"");for(const i of choices.querySelectorAll("input"))i.checked=false}));return field
+ }
+ const field=el("div","field"),lbl=el("label","",f.label);if(f.required)add(lbl,el("span","required"," *"));lbl.htmlFor="f-"+f.id;add(field,lbl);
+ if(f.hint){let h=el("p","hint",f.hint);h.id="hint-"+f.id;add(field,h)}
+ const input=el(f.kind==="text"?"input":"textarea");if(f.kind==="text")input.type="text";else input.rows=3;
+ input.id="f-"+f.id;input.maxLength=f.id==="name"?250:12000;input.placeholder="Ваш ответ";input.value=typeof answers[f.id]==="string"?answers[f.id]:"";if(f.hint)input.setAttribute("aria-describedby","hint-"+f.id);if(f.required)input.setAttribute("aria-required","true");
+ input.addEventListener("input",()=>update(f,input.value));add(field,input);return field
+}
+function groupView(g,i){
+ if(g.collapsible){const d=el("details","person");if(i===0&&step===1)d.open=true;const count=g.fields.filter(f=>present(answers[f.id])).length;add(d,el("summary","",g.title+(count?" — "+count+" ответов":"")));const body=el("div","person-content");if(g.description)add(body,el("p","hint",g.description));for(const f of g.fields)add(body,fieldView(f));add(d,body);return d}
+ const body=el("section","section-group");add(body,el("h2","",g.title));for(const f of g.fields)add(body,fieldView(f));return body
+}
+function draftControl(cls){
+ const d=el("div",cls),lbl=el("label","check"),check=el("input");check.type="checkbox";check.checked=persist;
+ const hint=el("p","hint",draftNotice||"Незашифрованный черновик на этом устройстве. Не включайте на чужом компьютере.");
+ check.addEventListener("change",()=>{persist=check.checked;restored=false;if(persist){saveDraft()}else{try{localStorage.removeItem(draftKey())}catch{};draftNotice="Сохранение черновика выключено."}document.querySelectorAll(".draft .check input,.mobile-draft .check input").forEach(i=>i.checked=persist);hint.textContent=draftNotice});
+ add(lbl,check,el("span","","Сохранять черновик на этом устройстве"));add(d,lbl,hint);if(nFilled()>0)add(d,button("Очистить черновик","text-btn",()=>{if(confirm("Удалить введённые ответы с этого устройства?")){try{localStorage.removeItem(draftKey())}catch{};answers=label?{relation:label}:{};step=0;persist=false;restored=false;consent=false;envelope=null;id=crypto.randomUUID();render()}}));return d
+}
+function go(next){if(next>step&&!present(answers.name)){step=0;render("Укажите имя, чтобы организатор мог узнать вашу анкету.");document.querySelector("#f-name")?.focus();return}step=next;saveDraft();render()}
+function review(card){
+ const notice=el("div","notice",nFilled()+" заполненных полей. Можно вернуться к любому разделу.");
+ add(card,notice);
+ for(const [i,s] of steps.entries()){
+  const d=el("details","review"),fields=s.groups.flatMap(g=>g.fields).filter(f=>present(answers[f.id]));
+  add(d,el("summary","",s.short+" — "+fields.length+" ответов"));const body=el("div","review-body");
+  for(const g of s.groups){const filled=g.fields.filter(f=>present(answers[f.id]));if(!filled.length)continue;add(body,el("h3","",g.title));for(const f of filled){const row=el("div","review-row");add(row,el("strong","",f.label),el("p","",Array.isArray(answers[f.id])?answers[f.id].join("; "):answers[f.id]));add(body,row)}}
+  add(body,button("Изменить раздел","secondary",()=>go(i)));add(d,body);add(card,d)
+ }
+ const lbl=el("label","check consent"),input=el("input");input.type="checkbox";input.checked=consent;input.addEventListener("change",()=>{consent=input.checked;document.querySelector("#submit").disabled=!consent||busy});
+ add(lbl,input,el("span","","Я добровольно передаю эти ответы Григорию для исследования нашей семьи. Ответы будут зашифрованы перед отправкой; я понимаю, что Григорий может расшифровать их и использовать для архивных поисков, в том числе с помощью ИИ."));add(card,lbl)
+}
+function render(message=""){
+ const shell=el("div","shell"),side=el("aside","sidebar"),sideInner=el("div","side-inner");
+ add(sideInner,el("p","eyebrow","Семейная анкета"),el("h1","","История нашей семьи"),el("p","","Помогите восстановить нашу родословную, найти родственников и разобраться в происхождении семьи."));
+ const nav=el("nav","steps");nav.setAttribute("aria-label","Разделы анкеты");
+ for(const [i,title] of [...steps.map(s=>s.short),"Проверка и отправка"].entries()){const b=button("",step===i?"step active":"step",()=>go(i));if(step===i)b.setAttribute("aria-current","step");add(b,el("span","step-num",String(i+1)),el("span","",title));add(nav,b)}
+ add(sideInner,nav,draftControl("draft"));add(side,sideInner);add(shell,side);
+ const main=el("section","main-col");
+ add(main,el("p","mobile-info","Анкета об истории нашей семьи"));
+ const progress=el("div","progress-row");add(progress,el("span","","Раздел "+(step+1)+" из "+(last+1)),el("span","filled-count",nFilled()+" ответов"));add(main,progress);
+ const tr=el("div","track"),fill=el("div");fill.style.width=((step+1)/(last+1)*100)+"%";add(tr,fill);add(main,tr);
+ if(step===0){if(label)add(main,el("div","notice","Персональное приглашение: "+label));add(main,el("div","notice","Указывайте всё, что знаете. Неизвестные сведения можно пропускать. Не вводите номера паспортов, личные идентификаторы и лишние конфиденциальные данные."))}
+ if(!online)add(main,el("div","notice","Отправка через интернет пока недоступна. После заполнения можно будет скачать зашифрованный файл."));
+ if(restored)add(main,el("div","notice","Восстановлен сохранённый черновик."));
+ const card=el("article","card"),head=el("div","card-head");
+ add(head,el("h1","",step===last?"Проверьте ответы":steps[step].title),el("p","",step===last?"Проверьте сведения перед отправкой.":steps[step].description));add(card,head);
+ if(step===last)review(card);else steps[step].groups.forEach((g,i)=>add(card,groupView(g,i)));add(main,card);
+ if(message)showError(main,message);
+ add(main,draftControl("mobile-draft"));const actions=el("div","action-row");add(actions,button("Назад","secondary",()=>go(step-1),step===0||busy));
+ if(step<last)add(actions,button(step===last-1?"Проверить ответы":"Далее","primary",()=>go(step+1),busy));
+ else {const b=button(online?"Отправить анкету":"Зашифровать анкету","primary",submit,!consent||busy);b.id="submit";add(actions,b)}
+ add(main,actions,el("div","footer","Ваши ответы не записываются на GitHub в открытом виде."));add(shell,main);setScreen(shell)
+}
+async function submit(){
+ if(busy||!consent)return;
+ if(!present(answers.name)){go(0);return}
+ busy=true;let sent=false;let error="";
+ const b=document.querySelector("#submit");if(b){b.disabled=true;b.textContent="Шифруем и отправляем…"}
+ try{
+  if(!envelope){
+   const payload={version:1,id,createdAt:new Date().toISOString(),invited_as:label,answers};
+   if(new TextEncoder().encode(JSON.stringify(payload)).length>400000)throw Error("Анкета слишком большая. Сократите часть очень длинных ответов.");
+   envelope=await encryptAnswers(payload,config.publicKey,id,config.keyId)
+  }
+  const receipt=await api("submit",{invite:code,envelope});if(receipt.id!==id)throw Error("Подтверждение отправки не получено.");sent=true
+ }catch(e){error=e.message||"Отправка не удалась."}finally{busy=false}
+ if(sent){try{localStorage.removeItem(draftKey())}catch{};persist=false;showComplete(true)}
+ else if(envelope){showComplete(false,error)}
+ else render(error)
+}
+function showComplete(sent,error=""){
+ const box=el("section","gate");
+ add(box,el("div","large-check",sent?"✓":"!"),el("p","eyebrow",sent?"Анкета получена":"Анкета зашифрована"),el("h1","",sent?"Спасибо за помощь!":"Сохраните файл с ответами"),el("p","",sent?"Ваши зашифрованные ответы отправлены Григорию. Можно скачать копию.":"Автоматическая отправка пока недоступна. Скачайте зашифрованный файл и отправьте его Григорию в мессенджере."));
+ if(error)add(box,el("p","hint",error));
+ add(box,button("Скачать зашифрованную анкету","primary",downloadEncrypted));
+ if(!sent)add(box,button("Повторить отправку","secondary",submit),button("Вернуться к ответам","text-btn",()=>{step=last;render()}));
+ else add(box,button("Заполнить новую анкету","secondary",()=>{answers=label?{relation:label}:{};id=crypto.randomUUID();envelope=null;step=0;persist=false;restored=false;consent=false;render()}));
+ setScreen(box)
+}
+let initial="";
+try{initial=new URLSearchParams(location.hash.slice(1)).get("invite")||sessionStorage.getItem(sessionKey)||"";if(location.hash)history.replaceState(null,"",location.pathname+location.search)}catch{}
+if(!config.publicKey||!config.keyId||!config.endpoint){
+ const box=el("section","gate");add(box,el("p","eyebrow","Семейная анкета"),el("h1","","Сайт готовится к запуску"),el("p","","Григорий пришлёт персональную ссылку, когда настройка безопасной отправки завершится."));setScreen(box)
+}else if(initial)verify(initial);else gate();
