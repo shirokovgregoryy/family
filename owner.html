@@ -23,7 +23,7 @@
  <small>Файл family-owner-key.encrypted.json содержит приватный ключ и коды, зашифрованные вашим паролем. Сохраните резервную копию.</small>
  <label for="pub">Публичная настройка</label><textarea id="pub" readonly rows="4"></textarea>
  <button id="savePub" class="secondary">Скачать family-public-setup.json</button><button id="copyPub" class="secondary">Скопировать публичную настройку</button>
- <small>Только эту настройку можно прислать в чат. Приватного ключа и кодов здесь нет.</small>
+ <small>Только эту настройку можно прислать в чат. В ней открытый ключ, названия ролей и отпечатки приглашений. Самих кодов и приватного ключа здесь нет.</small>
  <label for="settings">SETTINGS_JSON для Google Apps Script</label><textarea id="settings" readonly rows="6"></textarea>
  <button id="copySettings" class="secondary">Скопировать настройку обработчика</button>
  <small>Вставьте в Script properties проекта Google Apps Script. Здесь только отпечатки случайных кодов, не сами коды.</small>
@@ -38,7 +38,7 @@
 <button id="unlock">Открыть</button><p id="unlockStatus" role="status"></p>
 <div id="unlocked" hidden>
  <p>Ключ открыт только на время работы этой страницы.</p>
- <div id="recoveredInvites"></div>
+ <div id="recoveredInvites"></div><button id="copyRecovered" class="secondary">Скопировать SETTINGS_JSON</button>
  <button id="recoverSettings" class="secondary">Скачать SETTINGS_JSON</button>
  <button id="recoverPublic" class="secondary">Скачать публичную настройку</button>
  <label for="answerFile">Зашифрованная анкета из приватного репозитория</label><input id="answerFile" type="file" accept=".json,application/json">
@@ -87,6 +87,7 @@ async function openBundle(value,password){
 async function configuration(b){
  publicSetup={publicKey:publicOf(b.privateKey),keyId:b.keyId};
  settings={keyId:b.keyId,invites:await Promise.all(b.invites.map(async v=>({hash:await hash(v.code),label:v.label})))};
+ publicSetup.invites=settings.invites;
 }
 function showInvites(id,b){
  const target=$(id);target.replaceChildren();
@@ -97,6 +98,7 @@ $('create').onclick=async()=>{
  const pw=$('pw').value;
  if(pw.length<14||pw!==$('pw2').value){$('status').textContent='Пароли не совпадают или пароль слишком короткий.';return}
  if(locked&&!confirm('Создание нового ключа не позволит открыть анкеты, зашифрованные старым. Продолжить?'))return;
+ if(bundle){$('status').textContent='Сначала закройте открытый ключ ниже.';return}
  $('create').disabled=true;$('status').textContent='Создаём ключ…';$('generated').hidden=true;
  try{
   const rsa=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:3072,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
@@ -119,6 +121,7 @@ $('unlock').onclick=async()=>{
  catch{bundle=null;$('unlockStatus').textContent='Не удалось открыть файл. Проверьте файл и пароль.'}
  finally{$('unlock').disabled=false}
 };
+$('copyRecovered').onclick=()=>copy(JSON.stringify(settings));
 $('recoverSettings').onclick=()=>download('family-script-settings.json',settings);
 $('recoverPublic').onclick=()=>download('family-public-setup.json',publicSetup);
 $('decrypt').onclick=async()=>{
