@@ -1,7 +1,7 @@
 // Только публичный ключ, его отпечаток и публичный URL Google Apps Script.
 // Не добавляйте приватный ключ, токен GitHub или коды приглашений.
 export const config = {
-  "endpoint": "",
+  "endpoint": "https://script.google.com/macros/s/AKfycbzM5ExXz0W8AhkqWczR7iKeWf3dNHqWO0eYAbPNeLFWBL0HyK5r_OMx0j9jj8eSFkf7ew/exec",
   "publicKey": {
     "kty": "RSA",
     "n": "z6XJ3q-qhLcH26UB7KY-LnHpYfdxEucg8adfwKx4RQ21ThlwvxxpZejLljlSMoOq20mGCqAxHR4tnHdYEaUvAPYjx1rLD0YVSHeqx5PZUR35H8eo9WAOZMyDqS2T__aY80KdUBw7aA8A-DJ5DXkn802cN789VW1BfhYLw9X71W8XnZPOKmQQOJqSrBp9R6tN8KwenZB35TtYe98lGrch_7A0UxYD4ouUDqCzp3IN2tIUsfo5ygltY4SeEzUjcPNVplISaxr0nz0UQnp7tZAC3rGDyQmzuUopi8-8FVmHbf3XYIHQ4lCvEANeyJT0st3ZTXBEU5QofOyVnmMax0FH8J90Fau8-7mnZN9vHDs4tkGH0FyStHo_f619HbzDLUzs-nzuA6Q1VuqZZHzkzObWYdrdIZ7hQXLMnvmlBFnhNjMfc8DyQw0nEpfJIg33pMKnUeWyj5AxUG-lJ9B7-wb17V-IXihf1XwoNb2ZerD30pHpq2y--xZd2f49oDkr36wT",
