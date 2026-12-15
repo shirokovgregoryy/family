@@ -1,0 +1,8 @@
+*.private.json
+*.encrypted.json
+decrypted-*.json
+family-script-settings.json
+.env
+.env.*
+responses/
+node_modules/
